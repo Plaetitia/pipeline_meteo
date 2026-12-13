@@ -11,7 +11,7 @@ default_args = {
 with DAG(
     "traitement_spark",
     default_args=default_args,
-    schedule_interval="@hourly",
+    schedule_interval=None,
     catchup=False,
 ) as dag:
 

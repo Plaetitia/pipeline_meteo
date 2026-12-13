@@ -1,41 +1,55 @@
+import os
 from pyspark.sql import SparkSession
 from pyspark.sql.functions import col
-from pyspark.sql.types import StructType, StructField, StringType, DoubleType
+
 
 def process():
-    # 1. Créer la session Spark avec le driver JDBC PostgreSQL inclus
+    # 1. Session Spark avec le driver JDBC PostgreSQL
     spark = SparkSession.builder \
         .appName("MeteoTransformation") \
         .config("spark.jars.packages", "org.postgresql:postgresql:42.6.0") \
         .getOrCreate()
 
-    # 2. Source des données : 
-    # (Si ton étape précédente enregistre un fichier JSON dans un dossier local partagé, par exemple /opt/airflow/src/data/raw.json)
-    # Ajuste ce chemin selon l'endroit où l'API sauvegarde les données brutes.
-    input_path = "/opt/airflow/src/data/meteo_raw.json" 
-    
+    # 2. Identifiants lus dans l'environnement (plus rien en dur)
+    host = os.getenv("POSTGRES_HOST")
+    db = os.getenv("POSTGRES_DB")
+    url = f"jdbc:postgresql://{host}:5432/{db}"
+    props = {
+        "user": os.getenv("POSTGRES_USER"),
+        "password": os.getenv("POSTGRES_PASSWORD"),
+        "driver": "org.postgresql.Driver",
+    }
+
+    # 3. Lecture des données brutes
+    input_path = "/opt/airflow/src/data/meteo_raw.json"
     try:
         df = spark.read.json(input_path)
     except Exception as e:
         print(f"Aucun fichier trouvé à lire pour l'instant : {e}")
         return
 
-    # 3. Nettoyage et Transformation (on filtre uniquement sur les colonnes clés si elles sont nulles)
-    df_filtered = df.dropna(subset=["validity_time", "t"]).filter(col("t") > -50)
+    # 4. Nettoyage
+    df_clean = df.dropna(subset=["validity_time", "t"]).filter(col("t") > -50)
 
-    # 4. Écriture directe dans PostgreSQL
-    # Les identifiants correspondent à ton fichier .env / docker-compose
-    postgres_url = "jdbc:postgresql://postgres:5432/airflow"
-    postgres_properties = {
-        "user": "airflow",
-        "password": "airflow", # Remplace par ta variable si besoin
-        "driver": "org.postgresql.Driver"
-    }
+    # 5. Anti-doublons : on retire les mesures déjà présentes dans la table
+    try:
+        existing = spark.read.jdbc(url=url, table="meteo_lille", properties=props) \
+            .select("validity_time").distinct()
+        df_new = df_clean.join(existing, on="validity_time", how="left_anti")
+    except Exception:
+        # La table n'existe pas encore : tout est nouveau
+        df_new = df_clean
 
-    df_filtered.write \
-        .jdbc(url=postgres_url, table="meteo_lille", mode="append", properties=postgres_properties)
+    # 6. Écriture
+    nb = df_new.count()
+    if nb == 0:
+        print("Aucune nouvelle mesure à insérer.")
+        return
 
-    print("Traitement Spark terminé et données insérées dans PostgreSQL !")
+    df_new.write.jdbc(url=url, table="meteo_lille", mode="append", properties=props)
+    print(f"{nb} nouvelle(s) mesure(s) insérée(s) dans PostgreSQL !")
+
 
 if __name__ == "__main__":
     process()
+    
