@@ -1,75 +1,98 @@
-# pipeline_meteo
-Projet  de déploiement de pipeline Big Data - Hadoop
-## Sujet
-Pipeline Big Data qui collecte les données météo en temps réel
-depuis l'API Météo-France (station de Lille), les ingère via Kafka,
-les traite avec Spark et les stocke dans PostgreSQL.
-Le pipeline est orchestré par Apache Airflow et déployé via GitLab CI/CD.
+# 🌤️ Pipeline Météo - Lille
 
-# Architecture
-API Météo-France ->Kafka -> MinIO -> Spark  ->  PostgreSQL -> Airflow (orchestration ETL)
-## Technologies
-- **Apache Kafka** : ingestion des flux temps réel
-- **Apache Spark** : traitement distribué
-- **MinIO** : stockage Data Lake (remplace HDFS)
-- **PostgreSQL** : stockage final pour analyse
-- **Apache Airflow** : orchestration ETL
-- **Docker** : conteneurisation
-- **GitLab CI/CD** : intégration et déploiement continus
+Pipeline ETL de bout en bout : collecte, traitement et visualisation de données météorologiques.
 
-## Structure du projet
+---
+
+## 🏗️ Sujet & Architecture
+
+Le pipeline collecte chaque heure les observations de la station de Lille (API Météo-France), les nettoie avec PySpark, les stocke dans PostgreSQL et les affiche sur Grafana, le tout orchestré par Apache Airflow.
+
+```text
+API Météo-France → Airflow (collecte) → src/data/meteo_raw.json → PySpark → PostgreSQL → Grafana
+                          └─ déclenche le DAG de traitement à la fin de la collecte
+```
+
+## 🛠️ Technologies
+
+- **Apache Airflow** : orchestration (2 DAGs)
+- **Apache Spark (PySpark)** : nettoyage et insertion sans doublons
+- **PostgreSQL** : stockage relationnel
+- **Grafana** : dashboard « Météo Lille »
+- **Docker & Docker Compose** : conteneurisation
+- **Git / GitHub** : versionnage
+
+## 📁 Structure du projet
+
+```text
 pipeline_meteo/
-    airflow/
-        dags/
-            dag_meteo_lille.py  # DAG Airflow
-src/
-    producer/    # Collecte API → Kafka
-    consumer/    # Kafka → HDFS
-    spark/       # Traitement Spark
-sql/             # Scripts PostgreSQL
-scripts/         # Scripts utilitaires
-.gitlab-ci.yml   # Pipeline CI/CD
-docker-compose.yml
-.env
-requirements.txt
+├── airflow/dags/
+│   ├── collect_meteo_lille.py   # collecte API, puis déclenche le traitement
+│   └── traitement_spark.py      # lance le job Spark
+├── src/
+│   ├── data/                    # meteo_raw.json (donnée brute, non versionnée)
+│   └── spark/spark_job.py       # nettoyage + écriture PostgreSQL
+├── sql/init.sql
+├── Dockerfile                   # image Airflow avec Java et PySpark
+├── docker-compose.yml
+└── README.md
+```
 
+## 🚀 Lancement
 
-## Les instructions de lancement
+### 1. Prérequis
+Docker Desktop lancé, Git, et une clé API Météo-France (portail-api.meteofrance.fr → *Mes API* → *Données d'observation* → *Générer Token*).
 
-### 1 - Prérequis
-- Docker Desktop installé
-- Python 3.12+
-- Compte GitLab avec Runner configuré
+### 2. Récupération
 
-### 2 - Configuration
 ```bash
 git clone https://github.com/Plaetitia/pipeline_meteo.git
 cd pipeline_meteo
-cp .env.example .env
-# Remplir API_KEY et autres valeurs dans .env
 ```
 
-### 3 - Lancer les services Docker
+### 3. Configuration
+Crée un fichier `.env` à la racine (jamais versionné) avec ces variables :
+
+```text
+AIRFLOW_IMAGE_NAME, AIRFLOW__CORE__EXECUTOR, AIRFLOW__CORE__LOAD_EXAMPLES,
+AIRFLOW__DATABASE__SQL_ALCHEMY_CONN, AIRFLOW__WEBSERVER__SECRET_KEY,
+METEO_API_KEY, METEO_API_URL,
+POSTGRES_HOST, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+```
+
+### 4. Démarrage
+
 ```bash
-docker-compose up -d
+docker compose up -d
+docker compose ps
 ```
 
-### 4 - Lancer le producer
+### 5. Interfaces
+
+| Service | URL | Identifiants |
+|---|---|---|
+| Airflow | http://localhost:8080 | admin / admin |
+| Grafana | http://localhost:3000 | admin / admin |
+| PostgreSQL | localhost:5432 | base `airflow` |
+
+### 6. Exécution
+1. Dans Airflow, active `collect_meteo_lille` et `traitement_spark` (bouton ON).
+2. Déclenche `collect_meteo_lille` (▶). À la fin, il lance automatiquement `traitement_spark`.
+3. Ensuite, la collecte tourne toute seule chaque heure.
+
+### 7. Dashboard Grafana
+Source de données PostgreSQL (hôte `postgres:5432`), puis trois panneaux Time series :
+
+```sql
+SELECT validity_time::timestamptz AS time, t - 273.15 AS temperature_c FROM meteo_lille ORDER BY 1;
+SELECT validity_time::timestamptz AS time, u AS humidite FROM meteo_lille ORDER BY 1;
+SELECT validity_time::timestamptz AS time, ff AS vent FROM meteo_lille ORDER BY 1;
+```
+
+## 🛑 Arrêt
+
 ```bash
-source Env/bin/activate
-python src/producer/producer.py
+docker compose down
 ```
 
-### 5 - Lancer le consumer
-```bash
-python src/consumer/consumer.py
-```
-
-### 6 - Lancer le job Spark
-```bash
-python src/spark/spark_job.py
-```
-
-### 7 - CI/CD GitLab
-Le pipeline se déclenche automatiquement à chaque push sur `main`.
-Il lance `docker-compose up -d` via le Runner GitLab.
+Les données PostgreSQL et le dashboard Grafana sont conservés dans leurs volumes.
