@@ -4,7 +4,7 @@ Pipeline ETL de bout en bout : collecte, traitement et visualisation de données
 
 ---
 
-## 🏗️ Sujet & Architecture
+## Sujet & Architecture
 
 Le pipeline collecte chaque heure les observations de la station de Lille (API Météo-France), les nettoie avec PySpark, les stocke dans PostgreSQL et les affiche sur Grafana, le tout orchestré par Apache Airflow.
 
@@ -13,7 +13,7 @@ API Météo-France → Airflow (collecte) → src/data/meteo_raw.json → PySpar
                           └─ déclenche le DAG de traitement à la fin de la collecte
 ```
 
-## 🛠️ Technologies
+## Technologies
 
 - **Apache Airflow** : orchestration (2 DAGs)
 - **Apache Spark (PySpark)** : nettoyage et insertion sans doublons
@@ -38,7 +38,7 @@ pipeline_meteo/
 └── README.md
 ```
 
-## 🚀 Lancement
+## Lancement
 
 ### 1. Prérequis
 Docker Desktop lancé, Git, et une clé API Météo-France (portail-api.meteofrance.fr → *Mes API* → *Données d'observation* → *Générer Token*).
@@ -89,7 +89,7 @@ SELECT validity_time::timestamptz AS time, u AS humidite FROM meteo_lille ORDER 
 SELECT validity_time::timestamptz AS time, ff AS vent FROM meteo_lille ORDER BY 1;
 ```
 
-## 🛑 Arrêt
+##  Arrêt
 
 ```bash
 docker compose down
